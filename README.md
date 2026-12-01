@@ -2,7 +2,9 @@
 
 Five live Skia shaders on a 3D card carousel, with a playground to tune each one. Aurora, plasma, fractal glass, a Fibonacci spiral and metaballs, all written as SkSL runtime effects and driven by a frame clock on the UI thread. Scroll the carousel and the cards tilt with a mirrored reflection; tap one and four sliders expose its uniforms live.
 
-_Demo video coming soon._
+https://github.com/user-attachments/assets/REPLACE-WITH-UPLOADED-DEMO
+
+_Demo recorded on the iOS Simulator: [docs/demo.mp4](docs/demo.mp4)._
 
 ## Run it
 
