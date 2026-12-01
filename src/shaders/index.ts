@@ -1,22 +1,44 @@
 import { Skia, type SkRuntimeEffect } from '@shopify/react-native-skia';
 
-export interface Uniform {
-  key: string;
+/** Name of one of the four tunable float uniforms every effect declares. */
+export type ShaderParamKey = 'u0' | 'u1' | 'u2' | 'u3';
+
+/** One tunable float uniform of an effect, with its range and default. */
+export interface ShaderParam {
+  key: ShaderParamKey;
   label: string;
   min: number;
   max: number;
   default: number;
 }
 
-export interface ShaderDef {
+/** A shader effect: its SkSL source, its tunable parameters and the compiled runtime effect. */
+export interface ShaderEffect {
   id: string;
   name: string;
   tagline: string;
-  effect: SkRuntimeEffect;
-  uniforms: Uniform[];
+  /** Full SkSL source, shared header included. */
+  source: string;
+  /** Up to four tunable floats, in uniform order (`u0` to `u3`). */
+  params: ShaderParam[];
+  /** The compiled Skia runtime effect. Compiled on first access, then cached. */
+  readonly runtimeEffect: SkRuntimeEffect;
 }
 
-const HEADER = `
+export interface ShaderEffectConfig {
+  id: string;
+  name: string;
+  tagline: string;
+  /** SkSL that defines `half4 main(float2 pos)`. It is appended to `SHADER_HEADER`. */
+  sksl: string;
+  params: ShaderParam[];
+}
+
+/**
+ * Shared SkSL header: declares `resolution`, `time` and `u0` to `u3`, plus `hash`, `noise`, `fbm`
+ * and a cosine `palette(t, hueA, hueB)`.
+ */
+export const SHADER_HEADER = `
 uniform float2 resolution;
 uniform float time;
 uniform float u0;
@@ -54,20 +76,38 @@ half3 palette(float t, float hueA, float hueB) {
 }
 `;
 
-function make(src: string): SkRuntimeEffect {
-  const effect = Skia.RuntimeEffect.Make(HEADER + src);
-  if (!effect) {
-    throw new Error('Shader failed to compile');
-  }
-  return effect;
+/** Builds an effect from SkSL that uses the shared header. Compilation is deferred to first use. */
+export function createShaderEffect(config: ShaderEffectConfig): ShaderEffect {
+  const source = SHADER_HEADER + config.sksl;
+  let compiled: SkRuntimeEffect | null = null;
+  return {
+    id: config.id,
+    name: config.name,
+    tagline: config.tagline,
+    source,
+    params: config.params,
+    get runtimeEffect() {
+      if (!compiled) {
+        compiled = Skia.RuntimeEffect.Make(source);
+        if (!compiled) {
+          throw new Error(`Shader "${config.id}" failed to compile`);
+        }
+      }
+      return compiled;
+    },
+  };
 }
 
-export const SHADERS: ShaderDef[] = [
-  {
-    id: 'aurora',
-    name: 'Aurora',
-    tagline: 'Domain-warped sine curtains',
-    effect: make(`
+/** Default values of an effect's parameters, in uniform order. */
+export function defaultParams(effect: ShaderEffect): number[] {
+  return effect.params.map((p) => p.default);
+}
+
+export const aurora = createShaderEffect({
+  id: 'aurora',
+  name: 'Aurora',
+  tagline: 'Domain-warped sine curtains',
+  sksl: `
 half4 main(float2 pos) {
   float2 uv = pos / resolution;
   float t = time * u0;
@@ -79,19 +119,20 @@ half4 main(float2 pos) {
   half3 col = palette(uv.x * 0.6 + warp + t * 0.05, u2, u3) * (band + glow) * u1;
   col += half3(0.02, 0.03, 0.08) * (1.0 - uv.y);
   return half4(col, 1.0);
-}`),
-    uniforms: [
-      { key: 'u0', label: 'Speed', min: 0, max: 2, default: 0.6 },
-      { key: 'u1', label: 'Intensity', min: 0.2, max: 2, default: 1.1 },
-      { key: 'u2', label: 'Hue A', min: 0, max: 1, default: 0.3 },
-      { key: 'u3', label: 'Hue B', min: 0, max: 1, default: 0.6 },
-    ],
-  },
-  {
-    id: 'plasma',
-    name: 'Plasma',
-    tagline: 'Sum of sines with a vignette',
-    effect: make(`
+}`,
+  params: [
+    { key: 'u0', label: 'Speed', min: 0, max: 2, default: 0.6 },
+    { key: 'u1', label: 'Intensity', min: 0.2, max: 2, default: 1.1 },
+    { key: 'u2', label: 'Hue A', min: 0, max: 1, default: 0.3 },
+    { key: 'u3', label: 'Hue B', min: 0, max: 1, default: 0.6 },
+  ],
+});
+
+export const plasma = createShaderEffect({
+  id: 'plasma',
+  name: 'Plasma',
+  tagline: 'Sum of sines with a vignette',
+  sksl: `
 half4 main(float2 pos) {
   float2 uv = (pos / resolution - 0.5) * u1;
   float t = time * u0;
@@ -101,19 +142,20 @@ half4 main(float2 pos) {
   half3 col = palette(v * 0.12 + t * 0.03, u2, u3);
   float vig = 1.0 - smoothstep(0.35, 0.8, length(pos / resolution - 0.5));
   return half4(col * vig, 1.0);
-}`),
-    uniforms: [
-      { key: 'u0', label: 'Speed', min: 0, max: 3, default: 1 },
-      { key: 'u1', label: 'Scale', min: 0.5, max: 4, default: 1.6 },
-      { key: 'u2', label: 'Hue A', min: 0, max: 1, default: 0.0 },
-      { key: 'u3', label: 'Hue B', min: 0, max: 1, default: 0.25 },
-    ],
-  },
-  {
-    id: 'glass',
-    name: 'Fractal glass',
-    tagline: 'A gradient seen through rippled glass',
-    effect: make(`
+}`,
+  params: [
+    { key: 'u0', label: 'Speed', min: 0, max: 3, default: 1 },
+    { key: 'u1', label: 'Scale', min: 0.5, max: 4, default: 1.6 },
+    { key: 'u2', label: 'Hue A', min: 0, max: 1, default: 0.0 },
+    { key: 'u3', label: 'Hue B', min: 0, max: 1, default: 0.25 },
+  ],
+});
+
+export const fractalGlass = createShaderEffect({
+  id: 'glass',
+  name: 'Fractal glass',
+  tagline: 'A gradient seen through rippled glass',
+  sksl: `
 half4 main(float2 pos) {
   float2 uv = pos / resolution;
   float t = time * u0;
@@ -125,19 +167,20 @@ half4 main(float2 pos) {
   float band = smoothstep(0.02, 0.0, abs(refracted.x - refracted.y * 0.6 - 0.35 + sin(t) * 0.1)) * 0.6;
   half3 col = base * (0.85 + ridge * 0.15) + half3(gloss + band);
   return half4(col, 1.0);
-}`),
-    uniforms: [
-      { key: 'u0', label: 'Speed', min: 0, max: 2, default: 0.5 },
-      { key: 'u1', label: 'Detail', min: 0.3, max: 3, default: 1 },
-      { key: 'u2', label: 'Refraction', min: 0, max: 3, default: 1.2 },
-      { key: 'u3', label: 'Hue', min: 0, max: 1, default: 0.8 },
-    ],
-  },
-  {
-    id: 'fibonacci',
-    name: 'Fibonacci',
-    tagline: 'Golden-angle spiral of breathing dots',
-    effect: make(`
+}`,
+  params: [
+    { key: 'u0', label: 'Speed', min: 0, max: 2, default: 0.5 },
+    { key: 'u1', label: 'Detail', min: 0.3, max: 3, default: 1 },
+    { key: 'u2', label: 'Refraction', min: 0, max: 3, default: 1.2 },
+    { key: 'u3', label: 'Hue', min: 0, max: 1, default: 0.8 },
+  ],
+});
+
+export const fibonacci = createShaderEffect({
+  id: 'fibonacci',
+  name: 'Fibonacci',
+  tagline: 'Golden-angle spiral of breathing dots',
+  sksl: `
 half4 main(float2 pos) {
   float2 uv = pos / resolution - 0.5;
   uv.x *= resolution.x / resolution.y;
@@ -161,19 +204,20 @@ half4 main(float2 pos) {
   half3 col = palette(idx / count + t * 0.05, u3, u3 + 0.3) * dot;
   col += half3(0.03, 0.03, 0.05) * (1.0 - r);
   return half4(col, 1.0);
-}`),
-    uniforms: [
-      { key: 'u0', label: 'Speed', min: 0, max: 2, default: 0.7 },
-      { key: 'u1', label: 'Count', min: 0.2, max: 1.2, default: 0.9 },
-      { key: 'u2', label: 'Pulse', min: 0, max: 2, default: 1 },
-      { key: 'u3', label: 'Hue', min: 0, max: 1, default: 0.1 },
-    ],
-  },
-  {
-    id: 'metaballs',
-    name: 'Metaballs',
-    tagline: 'Four blobs on Lissajous paths',
-    effect: make(`
+}`,
+  params: [
+    { key: 'u0', label: 'Speed', min: 0, max: 2, default: 0.7 },
+    { key: 'u1', label: 'Count', min: 0.2, max: 1.2, default: 0.9 },
+    { key: 'u2', label: 'Pulse', min: 0, max: 2, default: 1 },
+    { key: 'u3', label: 'Hue', min: 0, max: 1, default: 0.1 },
+  ],
+});
+
+export const metaballs = createShaderEffect({
+  id: 'metaballs',
+  name: 'Metaballs',
+  tagline: 'Four blobs on Lissajous paths',
+  sksl: `
 half4 main(float2 pos) {
   float2 uv = pos / resolution;
   uv.x *= resolution.x / resolution.y;
@@ -190,12 +234,31 @@ half4 main(float2 pos) {
   half3 col = palette(field * 0.08 + t * 0.03, u3, u3 + 0.4);
   half3 bg = half3(0.03, 0.03, 0.06);
   return half4(mix(bg, col, edge), 1.0);
-}`),
-    uniforms: [
-      { key: 'u0', label: 'Speed', min: 0, max: 3, default: 1 },
-      { key: 'u1', label: 'Size', min: 0.3, max: 3, default: 1 },
-      { key: 'u2', label: 'Threshold', min: 0.5, max: 4, default: 2 },
-      { key: 'u3', label: 'Hue', min: 0, max: 1, default: 0.5 },
-    ],
-  },
+}`,
+  params: [
+    { key: 'u0', label: 'Speed', min: 0, max: 3, default: 1 },
+    { key: 'u1', label: 'Size', min: 0.3, max: 3, default: 1 },
+    { key: 'u2', label: 'Threshold', min: 0.5, max: 4, default: 2 },
+    { key: 'u3', label: 'Hue', min: 0, max: 1, default: 0.5 },
+  ],
+});
+
+/** The five built-in effects by name. */
+export const shaders = {
+  aurora,
+  plasma,
+  fractalGlass,
+  fibonacci,
+  metaballs,
+} as const;
+
+export type ShaderName = keyof typeof shaders;
+
+/** The five built-in effects in carousel order. */
+export const shaderList: ShaderEffect[] = [
+  aurora,
+  plasma,
+  fractalGlass,
+  fibonacci,
+  metaballs,
 ];

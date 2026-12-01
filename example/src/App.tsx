@@ -2,16 +2,22 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Carousel } from './src/Carousel';
-import { Playground } from './src/Playground';
-import { useClock } from './src/useClock';
-import type { ShaderDef } from './src/shaders';
+import {
+  SafeAreaProvider,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
+import {
+  ShaderCarousel,
+  useShaderClock,
+  type ShaderEffect,
+} from '@asaddevworld/shader-cards';
+import { Playground } from './Playground';
 
 function Root() {
   const insets = useSafeAreaInsets();
-  const time = useClock();
-  const [open, setOpen] = useState<ShaderDef | null>(null);
+  const time = useShaderClock();
+  const [open, setOpen] = useState<ShaderEffect | null>(null);
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <StatusBar style="light" />
@@ -21,9 +27,19 @@ function Root() {
         <>
           <View style={styles.header}>
             <Text style={styles.title}>Shader Cards</Text>
-            <Text style={styles.subtitle}>Five live Skia shaders. Tap a card to tune it.</Text>
+            <Text style={styles.subtitle}>
+              Five live Skia shaders. Tap a card to tune it.
+            </Text>
           </View>
-          <Carousel time={time} onOpen={setOpen} />
+          <ShaderCarousel
+            time={time}
+            haptics={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+                () => undefined
+              );
+            }}
+            onSelect={setOpen}
+          />
         </>
       )}
     </View>
@@ -44,6 +60,11 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   screen: { flex: 1, backgroundColor: '#07080B' },
   header: { paddingHorizontal: 24, paddingTop: 12, marginBottom: 4 },
-  title: { color: '#F3F4F6', fontSize: 32, fontWeight: '800', letterSpacing: -0.5 },
+  title: {
+    color: '#F3F4F6',
+    fontSize: 32,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+  },
   subtitle: { color: '#9AA0AB', fontSize: 14, marginTop: 4 },
 });
